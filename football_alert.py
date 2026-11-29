@@ -39,6 +39,54 @@ def api_get(endpoint, params=None):
     return response.json()
 
 
+def standings_text(state, match, now):
+    """Optional enrichment; never changes alert eligibility."""
+    league = match.get("league_id") or match.get("league")
+    if isinstance(league, dict):
+        league = league.get("id")
+    if not isinstance(league, (str, int)) or not str(league).isdigit():
+        return ""
+    season = match.get("season_id") or match.get("season") or now.year
+    cache = state.setdefault("standings_cache", {})
+    key = f"{league}:{season}"
+    entry = cache.get(key, {})
+    try:
+        fresh = now.timestamp() - float(entry.get("timestamp", 0)) < 86400
+        if not fresh:
+            entry = {"timestamp": now.timestamp(), "rows": []}
+            cache[key] = entry
+            save_state(state)
+            payload = api_get(f"leagues/{league}/standings/")
+            rows = payload if isinstance(payload, list) else payload.get("results", payload.get("standings", []))
+            if isinstance(rows, list):
+                entry["rows"] = rows
+            save_state(state)
+        def lookup(side):
+            team = match.get(side + "_team")
+            team_id = match.get(side + "_team_id")
+            for row in entry.get("rows", []):
+                if not isinstance(row, dict):
+                    continue
+                candidate = row.get("team")
+                name = candidate.get("name") if isinstance(candidate, dict) else row.get("team_name", candidate)
+                ident = candidate.get("id") if isinstance(candidate, dict) else row.get("team_id")
+                if not ((team_id is not None and ident is not None and str(team_id) == str(ident)) or
+                        (isinstance(team, str) and isinstance(name, str) and team.strip().casefold() == name.strip().casefold())):
+                    continue
+                rank = int(row.get("position", row.get("rank")))
+                points = int(row["points"])
+                if rank > 0:
+                    return rank, points
+            return None
+        home, away = lookup("home"), lookup("away")
+        if home and away:
+            return (f"\n📋 Classifica: casa {home[0]}ª ({home[1]} pt), trasferta {away[0]}ª ({away[1]} pt)"
+                    f"\nDifferenza: {abs(home[0]-away[0])} posizioni, {abs(home[1]-away[1])} punti")
+    except (requests.RequestException, ValueError, TypeError, KeyError, AttributeError, OSError):
+        pass
+    return ""
+
+
 def send_telegram(message, chat_id=None):
     response = requests.post(
         f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage",
@@ -621,6 +669,7 @@ def main():
             f"⏱ Minuto: {match.get('current_minute', 'N/D')}'"
         )
 
+        message += standings_text(state, match, now)
         telegram_message_id = send_telegram(message)
 
         state["notified"][notification_key] = now.isoformat()
