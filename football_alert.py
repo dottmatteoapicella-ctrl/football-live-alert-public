@@ -45,10 +45,11 @@ def standings_text(state, match, now):
     if isinstance(league, dict):
         league = league.get("id")
     if not isinstance(league, (str, int)) or not str(league).isdigit():
+        print("STANDINGS missing_league_id")
         return ""
     season = match.get("season_id") or match.get("season") or now.year
     cache = state.setdefault("standings_cache", {})
-    key = f"{league}:{season}"
+    key = f"v2:{league}:{season}"
     entry = cache.get(key, {})
     try:
         fresh = now.timestamp() - float(entry.get("timestamp", 0)) < 86400
@@ -56,7 +57,7 @@ def standings_text(state, match, now):
             entry = {"timestamp": now.timestamp(), "rows": []}
             cache[key] = entry
             save_state(state)
-            payload = api_get(f"leagues/{league}/standings/")
+            payload = api_get(f"leagues/{league}/standings/", {"season_id": season} if match.get("season_id") else None)
             rows = payload if isinstance(payload, list) else payload.get("results", payload.get("standings", []))
             if isinstance(rows, list):
                 entry["rows"] = rows
@@ -74,16 +75,19 @@ def standings_text(state, match, now):
                         (isinstance(team, str) and isinstance(name, str) and team.strip().casefold() == name.strip().casefold())):
                     continue
                 rank = int(row.get("position", row.get("rank")))
-                points = int(row["points"])
+                points = int(row.get("pts", row.get("points")))
                 if rank > 0:
                     return rank, points
             return None
         home, away = lookup("home"), lookup("away")
         if home and away:
+            print(f"STANDINGS success league={league}")
             return (f"\n📋 Classifica: casa {home[0]}ª ({home[1]} pt), trasferta {away[0]}ª ({away[1]} pt)"
                     f"\nDifferenza: {abs(home[0]-away[0])} posizioni, {abs(home[1]-away[1])} punti")
-    except (requests.RequestException, ValueError, TypeError, KeyError, AttributeError, OSError):
-        pass
+        print(f"STANDINGS missing_teams_or_rows league={league} home={bool(home)} away={bool(away)}")
+    except (requests.RequestException, ValueError, TypeError, KeyError, AttributeError, OSError) as exc:
+        response = getattr(exc, "response", None)
+        print(f"STANDINGS error league={league} type={type(exc).__name__} status={getattr(response, 'status_code', None)}")
     return ""
 
 
