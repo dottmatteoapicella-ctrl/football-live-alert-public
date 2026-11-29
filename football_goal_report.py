@@ -28,3 +28,18 @@ print("FOOTBALL_POE4_REPORT:", json.dumps(football_poe4.report(state)))
 
 import football_f1
 print("FOOTBALL_F1_REPORT:", json.dumps(football_f1.report(state)))
+
+from datetime import datetime
+from zoneinfo import ZoneInfo
+for half in (1, 2):
+    dates = []
+    for record in records:
+        if record.get("half") != half:
+            continue
+        try:
+            stamp = datetime.fromisoformat(record["sent_utc"].replace("Z", "+00:00"))
+            if stamp.tzinfo is not None:
+                dates.append(stamp.astimezone(ZoneInfo("Europe/Rome")).date())
+        except (KeyError, ValueError, TypeError, AttributeError):
+            continue
+    print("FOOTBALL_HISTORY_RANGE:", json.dumps({"half": half, "first_date": min(dates).isoformat() if dates else None, "last_date": max(dates).isoformat() if dates else None, "dated_alerts": len(dates)}))
