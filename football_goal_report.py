@@ -69,3 +69,6 @@ for half in (1, 2):
         valid = [r for r in rows if r.get(status) == "verified" and isinstance(r.get(goals), int) and r[goals] >= 0]
         wins = sum(r[goals] > 0 for r in valid)
         print("FOOTBALL_ODDS_REPORT:", json.dumps(dict(half=half, band=label, alerts=len(rows), verified=len(valid), with_goal=wins, without_goal=len(valid)-wins, success_pct=round(100*wins/len(valid), 2) if valid else None)))
+
+from football_h2_distribution import report as h2_distribution
+print("FOOTBALL_H2_GOAL_DISTRIBUTION:", json.dumps(h2_distribution(records)))
