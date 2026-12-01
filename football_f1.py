@@ -19,16 +19,7 @@ def observe(state,matches,now,half_of):
         sc=score(m)
         i=int(fav[0]=="Away")
         if sc is None or sc[1-i]-sc[i] not in (0,1): continue
-        stats=m.get("statistics")
-        if not isinstance(stats,dict): stats={}
-        side=fav[0].lower()
-        raw=next((stats[k] for k in ("red_cards","redCards") if k in stats),None)
-        red=number(raw.get(side)) if isinstance(raw,dict) else None
-        if red is None:
-            counts["missing_red_cards"]+=1
-            continue
-        if red!=0: continue
-        records[eid]=dict(side=i,score=sc,minute=m.get("current_minute"),time=now.isoformat(),odd=odd,red_cards=red,result="pending",teams=[m.get("home_team"),m.get("away_team")])
+        records[eid]=dict(side=i,score=sc,minute=m.get("current_minute"),time=now.isoformat(),odd=odd,result="pending",teams=[m.get("home_team"),m.get("away_team")])
         counts["new"]+=1
     state["f1_cycle"]=dict(counts)
 

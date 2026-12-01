@@ -15,15 +15,15 @@ class TestF1(unittest.TestCase):
     def test_missing(self):
         state={"odds_cache":{"1":["Home",1.4]}}
         observe(state,[dict(id=1,status="live",home_score=0,away_score=0)],datetime.now(timezone.utc),lambda m:2)
-        self.assertFalse(state["f1"])
+        self.assertTrue(state["f1"])
 
-    def test_only_red_cards_required(self):
+    def test_red_cards_not_required(self):
         now=datetime.now(timezone.utc)
         for stats,expected in [
             ({"red_cards":{"home":0}},True),
             ({"red_cards":{"home":0},"possession":{"home":20},"shots_on_target":{"home":0},"xg":{"home":0}},True),
-            ({"red_cards":{"home":1}},False),
-            ({},False),
+            ({"red_cards":{"home":1}},True),
+            ({},True),
             ({"redCards":{"home":0}},True),
         ]:
             with self.subTest(stats=stats):

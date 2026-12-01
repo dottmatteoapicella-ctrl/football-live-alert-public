@@ -447,7 +447,7 @@ def main():
         a,b = record['score']
         message = (f"⚽ F1 — GOL FAVORITA SECONDO TEMPO\n{home} {a}-{b} {away}\n"
                    f"Favorita: {record['teams'][record['side']]} | Quota pre-match: {record['odd']:.2f}\n"
-                   f"Minuto: {record['minute']} | Espulsioni favorita: 0\n"
+                   f"Minuto: {record['minute']}\n"
                    "Pronostico sperimentale: gol della favorita entro fine partita.")
         try:
             record['telegram_message_id'] = send_telegram(message)
