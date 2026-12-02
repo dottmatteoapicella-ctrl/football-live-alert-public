@@ -1,6 +1,6 @@
 import unittest
 from datetime import datetime,timezone
-from football_f1 import observe,settle,report
+from football_f1 import alert_text, observe, settle, report
 class TestF1(unittest.TestCase):
     def test_signal(self):
         state={"odds_cache":{"1":["Home",1.4]}}
@@ -11,7 +11,21 @@ class TestF1(unittest.TestCase):
         self.assertEqual(len(state["f1"]),1)
         state["f1"]["1"]["telegram_message_id"]=123
         settle(state,[dict(m,status="finished",away_score=2)])
-        self.assertEqual(report(state)["outcomes"],{"failure":1})
+        self.assertEqual(report(state)["outcomes"], {"success": 1})
+        self.assertEqual(state["f1"]["1"]["result_rule"], "any_goal")
+        self.assertIn("gol di una delle due squadre dopo l’alert", alert_text(state["f1"]["1"]))
+
+    def test_settlement_without_a_verified_goal(self):
+        now = datetime.now(timezone.utc)
+        match = dict(id=1, status="live", current_minute=60, home_score=1, away_score=2,
+                     home_team="A", away_team="B")
+        for final_scores, expected in [((1, 2), "failure"), ((0, 3), "unknown")]:
+            with self.subTest(final_scores=final_scores):
+                state = {"odds_cache": {"1": ["Home", 1.4]}}
+                observe(state, [match], now, lambda match: 2)
+                final = dict(match, status="finished", home_score=final_scores[0], away_score=final_scores[1])
+                settle(state, [final])
+                self.assertEqual(state["f1"]["1"]["result"], expected)
     def test_missing(self):
         state={"odds_cache":{"1":["Home",1.4]}}
         observe(state,[dict(id=1,status="live",home_score=0,away_score=0)],datetime.now(timezone.utc),lambda m:2)
