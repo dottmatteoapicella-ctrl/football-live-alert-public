@@ -443,12 +443,7 @@ def main():
             continue
         record['delivery_attempted'] = True
         save_state(state)
-        home,away = record['teams']
-        a,b = record['score']
-        message = (f"⚽ F1 — GOL FAVORITA SECONDO TEMPO\n{home} {a}-{b} {away}\n"
-                   f"Favorita: {record['teams'][record['side']]} | Quota pre-match: {record['odd']:.2f}\n"
-                   f"Minuto: {record['minute']}\n"
-                   "Pronostico sperimentale: gol della favorita entro fine partita.")
+        message = football_f1.alert_text(record)
         try:
             record['telegram_message_id'] = send_telegram(message)
             record['telegram_text'] = message
@@ -594,12 +589,13 @@ def main():
         if result not in ("success", "failure", "unknown") or not record.get("telegram_text"):
             continue
         marker = {"success":"✅ F1 CONFERMATA", "failure":"❌ F1 NON CONFERMATA", "unknown":"⚪ ESITO NON VERIFICABILE"}[result]
+        message = football_f1.alert_text(record) if record.get("result_rule") == "any_goal" else record["telegram_text"]
         for field, chat in (("telegram_message_id", CHAT_ID), ("telegram_channel_message_id", CHANNEL_ID)):
             if not chat or not record.get(field) or record.get(field+"_marked"):
                 continue
             try:
                 response = requests.post(f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/editMessageText",
-                    data={"chat_id":chat,"message_id":record[field],"text":record["telegram_text"]+"\n\n"+marker},timeout=20)
+                    data={"chat_id":chat,"message_id":record[field],"text":message+"\n\n"+marker},timeout=20)
                 if response.ok and response.json().get("ok"):
                     record[field+"_marked"]=True
                     save_state(state)

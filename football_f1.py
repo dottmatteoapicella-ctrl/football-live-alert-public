@@ -23,6 +23,16 @@ def observe(state,matches,now,half_of):
         counts["new"]+=1
     state["f1_cycle"]=dict(counts)
 
+def alert_text(record):
+    home, away = record["teams"]
+    a, b = record["score"]
+    return (
+        f"⚽ F1 — GOL NEL SECONDO TEMPO\n{home} {a}-{b} {away}\n"
+        f"Favorita: {record['teams'][record['side']]} | Quota pre-match: {record['odd']:.2f}\n"
+        f"Minuto: {record['minute']}\n"
+        "Pronostico sperimentale: almeno un gol di una delle due squadre dopo l’alert."
+    )
+
 def settle(state,matches):
     for m in matches:
         if not isinstance(m,dict): continue
@@ -32,8 +42,11 @@ def settle(state,matches):
         if not all(r["teams"]) or r["teams"]!=[m.get("home_team"),m.get("away_team")]: continue
         sc=score(m)
         if sc is None: continue
-        if any(a<b for a,b in zip(sc,r["score"])): r["result"]="unknown"
-        else: r["result"]="success" if sc[r["side"]]>r["score"][r["side"]] else "failure"
+        if any(a < b for a, b in zip(sc, r["score"])):
+            r["result"] = "unknown"
+        else:
+            r["result"] = "success" if any(a > b for a, b in zip(sc, r["score"])) else "failure"
+        r["result_rule"] = "any_goal"
 
 def report(state):
     rows=list(state.get("f1",{}).values())
