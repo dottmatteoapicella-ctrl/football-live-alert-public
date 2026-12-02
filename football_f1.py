@@ -33,6 +33,28 @@ def alert_text(record):
         "Pronostico sperimentale: almeno un gol di una delle due squadre dopo l’alert."
     )
 
+def outcome_text(record):
+    marker = {
+        "success": "✅ F1 CONFERMATA",
+        "failure": "❌ F1 NON CONFERMATA",
+        "unknown": "⚪ ESITO NON VERIFICABILE",
+    }[record["result"]]
+    message = alert_text(record) if record.get("result_rule") == "any_goal" else record["telegram_text"]
+    lines = [message, ""]
+    final = record.get("final_score")
+    if final is not None:
+        lines.append(f"🏁 Risultato finale {final[0]}–{final[1]}")
+        if record["result"] != "unknown":
+            side = record["side"]
+            favorite_goals = final[side] - record["score"][side]
+            underdog_goals = final[1 - side] - record["score"][1 - side]
+            lines.extend([
+                f"Gol dopo l’alert {favorite_goals + underdog_goals}",
+                f"Favorita {favorite_goals} · Sfavorita {underdog_goals}",
+            ])
+    lines.append(marker)
+    return "\n".join(lines)
+
 def settle(state,matches):
     for m in matches:
         if not isinstance(m,dict): continue
@@ -42,6 +64,7 @@ def settle(state,matches):
         if not all(r["teams"]) or r["teams"]!=[m.get("home_team"),m.get("away_team")]: continue
         sc=score(m)
         if sc is None: continue
+        r["final_score"] = sc
         if any(a < b for a, b in zip(sc, r["score"])):
             r["result"] = "unknown"
         else:

@@ -1,6 +1,6 @@
 import unittest
 from datetime import datetime,timezone
-from football_f1 import alert_text, observe, settle, report
+from football_f1 import alert_text, observe, outcome_text, settle, report
 class TestF1(unittest.TestCase):
     def test_signal(self):
         state={"odds_cache":{"1":["Home",1.4]}}
@@ -25,7 +25,30 @@ class TestF1(unittest.TestCase):
                 observe(state, [match], now, lambda match: 2)
                 final = dict(match, status="finished", home_score=final_scores[0], away_score=final_scores[1])
                 settle(state, [final])
-                self.assertEqual(state["f1"]["1"]["result"], expected)
+                record = state["f1"]["1"]
+                self.assertEqual(record["result"], expected)
+                self.assertEqual(record["final_score"], list(final_scores))
+                if expected == "unknown":
+                    self.assertNotIn("Gol dopo l’alert", outcome_text(record))
+                else:
+                    self.assertIn("Gol dopo l’alert 0", outcome_text(record))
+
+    def test_outcome_text_shows_final_and_goals_for_away_favorite(self):
+        state = {"odds_cache": {"1": ["Away", 1.4]}}
+        now = datetime.now(timezone.utc)
+        match = dict(id=1, status="live", current_minute=58, home_score=2, away_score=0,
+                     home_team="A", away_team="B")
+        observe(state, [match], now, lambda match: 2)
+        settle(state, [dict(match, status="finished", home_score=3, away_score=2)])
+        text = outcome_text(state["f1"]["1"])
+        self.assertIn("Risultato finale 3–2", text)
+        self.assertIn("Gol dopo l’alert 3", text)
+        self.assertIn("Favorita 2 · Sfavorita 1", text)
+        self.assertIn("F1 CONFERMATA", text)
+
+    def test_legacy_outcome_without_final_score(self):
+        record = {"result": "success", "telegram_text": "Messaggio originale"}
+        self.assertEqual(outcome_text(record), "Messaggio originale\n\n✅ F1 CONFERMATA")
     def test_missing(self):
         state={"odds_cache":{"1":["Home",1.4]}}
         observe(state,[dict(id=1,status="live",home_score=0,away_score=0)],datetime.now(timezone.utc),lambda m:2)

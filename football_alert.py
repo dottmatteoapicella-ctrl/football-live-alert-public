@@ -524,13 +524,24 @@ def main():
         save_state(state)
     # Continue looking up finished matches for recent Telegram alerts,
     # including ones already marked green, to append the verified final score.
-    pending = [r for r in state["alert_outcomes"].values()
-               if r.get("outcome") == "pending" and r.get("telegram_message_id")]
+    pending = [r["sent_utc"] for r in state["alert_outcomes"].values()
+               if r.get("outcome") == "pending" and r.get("telegram_message_id") and r.get("sent_utc")]
+    visible_ids = {str(m.get("id")) for m in live_matches if isinstance(m, dict)}
+    pending.extend(
+        r["time"] for event_id, r in state.get("f1", {}).items()
+        if event_id not in visible_ids and r.get("result") == "pending" and r.get("time")
+        and (r.get("telegram_message_id") or r.get("telegram_channel_message_id"))
+    )
     if pending:
-        dates = sorted({r["sent_utc"][:10] for r in pending
-                        if r.get("sent_utc") and
-                        (now.date() - datetime.fromisoformat(r["sent_utc"]).date()).days in (0, 1, 2)})
-        for day in dates:
+        dates = set()
+        for stamp in pending:
+            try:
+                date = datetime.fromisoformat(stamp).date()
+            except (TypeError, ValueError):
+                continue
+            if 0 <= (now.date() - date).days <= 2:
+                dates.add(date.isoformat())
+        for day in sorted(dates):
             try:
                 completed = api_get("events/", {
                     "status": "finished", "date_from": day,
@@ -588,14 +599,13 @@ def main():
         result = record.get("result")
         if result not in ("success", "failure", "unknown") or not record.get("telegram_text"):
             continue
-        marker = {"success":"✅ F1 CONFERMATA", "failure":"❌ F1 NON CONFERMATA", "unknown":"⚪ ESITO NON VERIFICABILE"}[result]
-        message = football_f1.alert_text(record) if record.get("result_rule") == "any_goal" else record["telegram_text"]
+        message = football_f1.outcome_text(record)
         for field, chat in (("telegram_message_id", CHAT_ID), ("telegram_channel_message_id", CHANNEL_ID)):
             if not chat or not record.get(field) or record.get(field+"_marked"):
                 continue
             try:
                 response = requests.post(f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/editMessageText",
-                    data={"chat_id":chat,"message_id":record[field],"text":message+"\n\n"+marker},timeout=20)
+                    data={"chat_id":chat,"message_id":record[field],"text":message},timeout=20)
                 if response.ok and response.json().get("ok"):
                     record[field+"_marked"]=True
                     save_state(state)
