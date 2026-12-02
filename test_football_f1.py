@@ -31,8 +31,25 @@ class TestF1(unittest.TestCase):
                 m=dict(id=1,status="live",current_minute=60,home_score=0,away_score=0,home_team="A",away_team="B",statistics=stats)
                 observe(state,[m],now,lambda m:2)
                 self.assertEqual(bool(state["f1"]),expected)
+    def test_accepts_two_and_three_goal_deficits_for_either_side(self):
+        now = datetime.now(timezone.utc)
+        for favorite in ("Home", "Away"):
+            for deficit in (2, 3):
+                with self.subTest(favorite=favorite, deficit=deficit):
+                    state = {"odds_cache": {"1": [favorite, 1.4]}}
+                    home, away = (0, deficit) if favorite == "Home" else (deficit, 0)
+                    match = dict(id=1, status="live", current_minute=60, home_score=home,
+                                 away_score=away, home_team="A", away_team="B")
+                    observe(state, [match], now, lambda match: 2)
+                    record = state["f1"]["1"]
+                    self.assertEqual(record["side"], int(favorite == "Away"))
+                    self.assertEqual(record["result"], "pending")
+                    final_score = {"home_score": home + 1} if favorite == "Home" else {"away_score": away + 1}
+                    settle(state, [dict(match, status="finished", **final_score)])
+                    self.assertEqual(record["result"], "success")
+
     def test_other_filters_unchanged(self):
-        for odd,half,home,away in [(1.41,2,0,0),(1.4,1,0,0),(1.4,2,0,2),(1.4,2,1,0)]:
+        for odd,half,home,away in [(1.41,2,0,0),(1.4,1,0,0),(1.4,2,0,4),(1.4,2,1,0)]:
             state={"odds_cache":{"1":["Home",odd]}}
             m=dict(id=1,status="live",home_score=home,away_score=away,statistics={"red_cards":{"home":0}})
             observe(state,[m],datetime.now(timezone.utc),lambda m:half)

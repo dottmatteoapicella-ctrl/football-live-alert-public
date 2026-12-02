@@ -18,7 +18,7 @@ def observe(state,matches,now,half_of):
         if odd is None or not 1<odd<=1.4: continue
         sc=score(m)
         i=int(fav[0]=="Away")
-        if sc is None or sc[1-i]-sc[i] not in (0,1): continue
+        if sc is None or not 0 <= sc[1-i] - sc[i] <= 3: continue
         records[eid]=dict(side=i,score=sc,minute=m.get("current_minute"),time=now.isoformat(),odd=odd,result="pending",teams=[m.get("home_team"),m.get("away_team")])
         counts["new"]+=1
     state["f1_cycle"]=dict(counts)
