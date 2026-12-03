@@ -96,6 +96,37 @@ jobs:
                                       counts[f"{tag} {diff} line"] += 1
                                       if not quote.get("suspended"):
                                           counts[f"{tag} {diff} active"] += 1
+                                          if name == "1st half goal line (score)":
+                                              from football_datasports import kickoff, team_key
+                                              counts["H1_check_active"] += 1
+                                              suffix = re.search(r"\((\d+-\d+)\)$", str(quote.get("group_name")))
+                                              if not suffix or suffix.group(1) != score.group():
+                                                  counts["H1_check_suffix_conflict"] += 1
+                                              period = quote.get("period")
+                                              if period and period != score.group():
+                                                  counts[f"H1_check_period_conflict_{type(period).__name__}"] += 1
+                                                  if isinstance(period, str) and re.fullmatch(r"[a-z0-9_+ :()-]{1,20}", period):
+                                                      counts[f"H1_check_period_{re.sub(r'[0-9]', 'n', period)}"] += 1
+                                              if quote.get("n2"):
+                                                  counts["H1_check_n2_present"] += 1
+                                              if side not in ("over", "o"):
+                                                  counts["H1_check_side"] += 1
+                                              if quote.get("handicap") and str(quote["handicap"]).strip() != line:
+                                                  counts["H1_check_handicap_conflict"] += 1
+                                              market_group = (row.get("group_status") or {}).get(str(quote.get("group_id"))) or {}
+                                              market_at = kickoff(market_group.get("polled_at"))
+                                              if not market_at:
+                                                  counts["H1_check_no_market_time"] += 1
+                                              elif market_group.get("stale") or (now - market_at).total_seconds() > 90:
+                                                  counts["H1_check_old_market"] += 1
+                                              if not kickoff(row.get("kickoff_utc")) or row.get("kickoff_known") is False:
+                                                  counts["H1_check_kickoff"] += 1
+                                              if row.get("stale") is True:
+                                                  counts["H1_check_stale_fixture"] += 1
+                                              if not team_key(row.get("home")) or not team_key(row.get("away")):
+                                                  counts["H1_check_team_keys"] += 1
+                                              if type(quote.get("odds_dec")) not in (int, float) or quote["odds_dec"] <= 1:
+                                                  counts["H1_check_price"] += 1
                               if not quote.get("side"):
                                   counts[f"{tag} label_only_side"] += 1
                               if not quote.get("line"):
