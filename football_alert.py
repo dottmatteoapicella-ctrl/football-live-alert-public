@@ -12,6 +12,7 @@ import football_outcomes
 import football_poe
 import football_f1
 import football_datasports
+import football_live_goal_odds
 import football_telegram_marker
 api_monitor.install()
 
@@ -616,6 +617,10 @@ def main():
     if football_telegram_marker.edit_pending(state, live_matches, TELEGRAM_TOKEN, CHAT_ID, CHANNEL_ID):
         save_state(state)
 
+    live_odds_key = os.environ.get("MOVIODDS_API_KEY", "").strip()
+    live_odds_board = None
+    print("FOOTBALL_LIVE_GOAL_ODDS", "configured" if live_odds_key else "unconfigured")
+
     for match in live_matches:
         if not isinstance(match, dict) or match.get("id") is None:
             continue
@@ -680,6 +685,12 @@ def main():
         )
 
         message += standings_text(state, match, now)
+        if live_odds_board is None:
+            live_odds_board = football_live_goal_odds.fetch_board(live_odds_key) if live_odds_key else {}
+        live_prices = football_live_goal_odds.prices_at_alert(
+            live_odds_board, match, scores, half, datetime.now(timezone.utc),
+        )
+        message += football_live_goal_odds.alert_text(live_prices, half)
         telegram_message_id = send_telegram(message)
 
         state["notified"][notification_key] = now.isoformat()
@@ -688,6 +699,8 @@ def main():
         if record is not None and telegram_message_id is not None:
             record["telegram_message_id"] = telegram_message_id
             record["telegram_text"] = message
+            record["live_goal_odds"] = {str(goals): quote for goals, quote in live_prices.items()}
+        print(f"FOOTBALL_LIVE_GOAL_ODDS H{half} priced={len(live_prices)}")
         save_state(state)
         if record is not None:
             send_channel(record, message)
