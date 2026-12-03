@@ -30,7 +30,7 @@ class FootballLiveGoalOddsTests(unittest.TestCase):
 
     def test_h1_totals_and_exact_half_goal_lines(self):
         self.quote("0.5", 1.15)
-        self.quote("1.5", 1.8, group_name="1st Half Goal Line (1-0)", period="1-0")
+        self.quote("1.5", 1.8, group_name="1st Half Goal Line (1-0)", period="1st Half Goal Line (1-0)")
         self.quote("2.5", 3.4, group_name="1st Half Goals")
         self.quote("2.5,3", 4)
         self.quote("2.5", 4, side="Under")
@@ -46,6 +46,7 @@ class FootballLiveGoalOddsTests(unittest.TestCase):
         self.quote("2.5", 2.6, group_name="1st Half Goals")
         self.quote("2.5", 2.7, group_name="Goal Line", period="0-0")
         self.quote("2.5", 2.7, group_name="Goal Line (0-0)")
+        self.quote("2.5", 2.7, group_name="Goal Line (1-0)", period="Goal Line (0-0)")
         values = self.prices(2)
         self.assertEqual(list(values), [1])
         self.assertIn("Almeno 2 altri gol: Quota non disponibile", goal_odds.alert_text(values, 2))
