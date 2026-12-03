@@ -42,7 +42,7 @@ jobs:
               counts["live"] += 1
               stats = row.get("stats")
               stats_clock = stats.get("clock") if isinstance(stats, dict) else None
-              clock = row.get("clock") or stats_clock
+              clock = stats_clock if isinstance(stats_clock, dict) and stats_clock.get("phase") else row.get("clock")
               half = phases.get(clock.get("phase")) if isinstance(clock, dict) else None
               score = re.fullmatch(r"(\d+)-(\d+)", str(row.get("score", "")))
               if score:
