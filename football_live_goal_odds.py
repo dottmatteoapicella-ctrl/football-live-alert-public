@@ -62,11 +62,14 @@ def prices_at_alert(board, match, scores, half, now):
     row = candidates[0]
     score = re.fullmatch(r"(\d+)-(\d+)", str(row.get("score", "")))
     stats = row.get("stats")
-    clock = row.get("clock")
-    if not isinstance(clock, dict) and isinstance(stats, dict):
-        clock = stats.get("clock")
+    stats_clock = stats.get("clock") if isinstance(stats, dict) else None
+    # The fixture clock can omit phase even when the stats clock supplies it.
+    phases = [
+        clock["phase"] for clock in (stats_clock, row.get("clock"))
+        if isinstance(clock, dict) and clock.get("phase")
+    ]
     if (row.get("stale") is True or not score or tuple(map(int, score.groups())) != tuple(scores)
-            or not isinstance(clock, dict) or clock.get("phase") != PHASES[half]):
+            or not phases or any(phase != PHASES[half] for phase in phases)):
         return {}
 
     groups, quotes = row.get("group_status"), row.get("quotes")

@@ -15,6 +15,7 @@ class FootballLiveGoalOddsTests(unittest.TestCase):
         self.row = {
             "home": "Almeria", "away": "Granada", "kickoff_utc": "2026-12-03T19:00:00Z",
             "in_play": True, "score": "1-0", "stats": {"clock": {"phase": "first_half"}},
+            "clock": {"ref": "2026-12-03T19:30:00Z", "ticking": True},
             "group_status": {"10": {"polled_at": "2026-12-03T19:30:00Z"}}, "quotes": [],
         }
         self.board = {"server_time": "2026-12-03T19:30:06Z", "matches": [self.row]}
@@ -54,6 +55,7 @@ class FootballLiveGoalOddsTests(unittest.TestCase):
             ("score", "1-1"), ("kickoff_estimated", True),
             ("kickoff_utc", "2026-12-03T18:00:00Z"),
             ("stats", {"clock": {"phase": "half_time"}}),
+            ("clock", {"phase": "second_half"}),
             ("group_status", {"10": {"polled_at": "2026-12-03T19:25:00Z"}}),
             ("group_status", {"10": {"polled_at": "2026-12-03T19:30:00Z", "stale": True}}),
         ):
