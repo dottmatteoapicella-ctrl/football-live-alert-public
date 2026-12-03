@@ -10,7 +10,7 @@ from football_datasports import kickoff, team_key
 
 MARKETS = {
     1: ("1st half goals", "1st half goal line"),
-    2: ("goals over/under", "alternative total goals", "match goals", "goal line"),
+    2: ("goals over/under", "alternative total goals", "alternative match goals", "match goals", "goal line"),
 }
 PHASES = {1: "first_half", 2: "second_half"}
 MAX_QUOTE_AGE = timedelta(seconds=90)
@@ -82,6 +82,11 @@ def prices_at_alert(board, match, scores, half, now):
             continue
         market = str(quote.get("group_name", "")).strip().lower()
         # A score-qualified Goal Line still settles on total goals in the period.
+        score_market = re.fullmatch(r"((?:1st half )?goal line)\s*\((\d+-\d+)\)", market)
+        if score_market:
+            market, listed_score = score_market.groups()
+            if listed_score != score.group():
+                continue
         period = quote.get("period")
         same_score_line = market.endswith("goal line") and period == score.group()
         if (market not in MARKETS[half] or quote.get("phase") != "inplay"
