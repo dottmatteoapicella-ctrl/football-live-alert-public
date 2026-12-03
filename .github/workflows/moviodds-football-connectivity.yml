@@ -34,6 +34,8 @@ jobs:
 
           now = datetime.now(timezone.utc)
           counts = Counter()
+          if board.get("markets") == "main":
+              counts["main_only_markets"] += 1
           phases = {name: half for half, name in PHASES.items()}
           market_names = {name for markets in MARKETS.values() for name in markets}
           for row in board["matches"]:
@@ -75,6 +77,29 @@ jobs:
                           counts["inplay_quotes"] += 1
                           if str(quote.get("group_name", "")).strip().lower() in market_names:
                               counts["recognized_goal_market_quotes"] += 1
+                          if not half or not score:
+                              continue
+                          name = str(quote.get("group_name") or "").lower().strip()
+                          name = re.sub(r"\s*\(\d+-\d+\)$", " (score)", name)
+                          if not re.fullmatch(r"(?=.*(?:goal|total|over/under))(?:(?:[123]st|[123]nd|[123]rd|[123]th|half|full|time|asian|alternative|match|total|goals?|line|over/under|over|under|\(score\)|[- /])+)", name):
+                              continue
+                          tag = f"H{half} {name}"
+                          counts[f"{tag} rows"] += 1
+                          side = str(quote.get("side") or "").lower()
+                          label = str(quote.get("label") or "").lower()
+                          if side in ("over", "o") or label.startswith("over "):
+                              counts[f"{tag} over"] += 1
+                              line = str(quote.get("line") or quote.get("handicap") or "").strip()
+                              if re.fullmatch(r"\d+\.5", line):
+                                  diff = float(line) - sum(map(int, score.groups()))
+                                  if diff in (0.5, 1.5):
+                                      counts[f"{tag} {diff} line"] += 1
+                                      if not quote.get("suspended"):
+                                          counts[f"{tag} {diff} active"] += 1
+                              if not quote.get("side"):
+                                  counts[f"{tag} label_only_side"] += 1
+                              if not quote.get("line"):
+                                  counts[f"{tag} missing_line"] += 1
               if not half or not score:
                   continue
               counts[f"H{half}_with_clock_and_score"] += 1
