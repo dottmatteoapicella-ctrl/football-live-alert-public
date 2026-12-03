@@ -88,7 +88,11 @@ def prices_at_alert(board, match, scores, half, now):
             if listed_score != score.group():
                 continue
         period = quote.get("period")
-        same_score_line = market.endswith("goal line") and period == score.group()
+        if period:
+            period_score = re.search(r"(?:^|\()(\d+-\d+)(?:\))?$", str(period).strip())
+            if period_score and period_score.group(1) != score.group():
+                continue
+        same_score_line = score_market or (market.endswith("goal line") and period == score.group())
         if (market not in MARKETS[half] or quote.get("phase") != "inplay"
                 or quote.get("suspended", False) is not False or (period and not same_score_line)
                 or quote.get("n2") or str(quote.get("side", "")).lower() not in ("over", "o")):
