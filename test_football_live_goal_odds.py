@@ -15,6 +15,7 @@ class FootballLiveGoalOddsTests(unittest.TestCase):
         self.row = {
             "home": "Almeria", "away": "Granada", "kickoff_utc": "2026-12-03T19:00:00Z",
             "in_play": True, "score": "1-0", "stats": {"clock": {"phase": "first_half"}},
+            "clock": {"ref": "2026-12-03T19:30:00Z", "ticking": True},
             "group_status": {"10": {"polled_at": "2026-12-03T19:30:00Z"}}, "quotes": [],
         }
         self.board = {"server_time": "2026-12-03T19:30:06Z", "matches": [self.row]}
@@ -29,7 +30,7 @@ class FootballLiveGoalOddsTests(unittest.TestCase):
 
     def test_h1_totals_and_exact_half_goal_lines(self):
         self.quote("0.5", 1.15)
-        self.quote("1.5", 1.8, period="1-0")
+        self.quote("1.5", 1.8, group_name="1st Half Goal Line (1-0)", period="1st Half Goal Line (1-0)")
         self.quote("2.5", 3.4, group_name="1st Half Goals")
         self.quote("2.5,3", 4)
         self.quote("2.5", 4, side="Under")
@@ -44,9 +45,13 @@ class FootballLiveGoalOddsTests(unittest.TestCase):
         self.quote("2.5", 2.0, group_name="Goal Line", phase="prematch")
         self.quote("2.5", 2.6, group_name="1st Half Goals")
         self.quote("2.5", 2.7, group_name="Goal Line", period="0-0")
+        self.quote("2.5", 2.7, group_name="Goal Line (0-0)")
+        self.quote("2.5", 2.7, group_name="Goal Line (1-0)", period="Goal Line (0-0)")
         values = self.prices(2)
         self.assertEqual(list(values), [1])
         self.assertIn("Almeno 2 altri gol: Quota non disponibile", goal_odds.alert_text(values, 2))
+        self.quote("2.5", 2.6, group_name="Alternative Match Goals")
+        self.assertEqual(self.prices(2)[2]["odds"], 2.6)
 
     def test_inconsistent_live_board_is_not_quoted(self):
         self.quote("1.5", 1.8)
@@ -54,6 +59,7 @@ class FootballLiveGoalOddsTests(unittest.TestCase):
             ("score", "1-1"), ("kickoff_estimated", True),
             ("kickoff_utc", "2026-12-03T18:00:00Z"),
             ("stats", {"clock": {"phase": "half_time"}}),
+            ("clock", {"phase": "second_half"}),
             ("group_status", {"10": {"polled_at": "2026-12-03T19:25:00Z"}}),
             ("group_status", {"10": {"polled_at": "2026-12-03T19:30:00Z", "stale": True}}),
         ):

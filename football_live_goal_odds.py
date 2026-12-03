@@ -10,7 +10,7 @@ from football_datasports import kickoff, team_key
 
 MARKETS = {
     1: ("1st half goals", "1st half goal line"),
-    2: ("goals over/under", "alternative total goals", "match goals", "goal line"),
+    2: ("goals over/under", "alternative total goals", "alternative match goals", "match goals", "goal line"),
 }
 PHASES = {1: "first_half", 2: "second_half"}
 MAX_QUOTE_AGE = timedelta(seconds=90)
@@ -62,11 +62,14 @@ def prices_at_alert(board, match, scores, half, now):
     row = candidates[0]
     score = re.fullmatch(r"(\d+)-(\d+)", str(row.get("score", "")))
     stats = row.get("stats")
-    clock = row.get("clock")
-    if not isinstance(clock, dict) and isinstance(stats, dict):
-        clock = stats.get("clock")
+    stats_clock = stats.get("clock") if isinstance(stats, dict) else None
+    # The fixture clock can omit phase even when the stats clock supplies it.
+    phases = [
+        clock["phase"] for clock in (stats_clock, row.get("clock"))
+        if isinstance(clock, dict) and clock.get("phase")
+    ]
     if (row.get("stale") is True or not score or tuple(map(int, score.groups())) != tuple(scores)
-            or not isinstance(clock, dict) or clock.get("phase") != PHASES[half]):
+            or not phases or any(phase != PHASES[half] for phase in phases)):
         return {}
 
     groups, quotes = row.get("group_status"), row.get("quotes")
@@ -79,8 +82,17 @@ def prices_at_alert(board, match, scores, half, now):
             continue
         market = str(quote.get("group_name", "")).strip().lower()
         # A score-qualified Goal Line still settles on total goals in the period.
+        score_market = re.fullmatch(r"((?:1st half )?goal line)\s*\((\d+-\d+)\)", market)
+        if score_market:
+            market, listed_score = score_market.groups()
+            if listed_score != score.group():
+                continue
         period = quote.get("period")
-        same_score_line = market.endswith("goal line") and period == score.group()
+        if period:
+            period_score = re.search(r"(?:^|\()(\d+-\d+)(?:\))?$", str(period).strip())
+            if period_score and period_score.group(1) != score.group():
+                continue
+        same_score_line = score_market or (market.endswith("goal line") and period == score.group())
         if (market not in MARKETS[half] or quote.get("phase") != "inplay"
                 or quote.get("suspended", False) is not False or (period and not same_score_line)
                 or quote.get("n2") or str(quote.get("side", "")).lower() not in ("over", "o")):
