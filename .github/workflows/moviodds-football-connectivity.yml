@@ -1,0 +1,70 @@
+name: Verifica MoviOdds calcio
+on:
+  push:
+    branches: [diagnostics/moviodds-football-connectivity]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: pip install requests
+      - name: Controlla API e disponibilità quote
+        env:
+          MOVIODDS_API_KEY: ${{ secrets.MOVIODDS_API_KEY }}
+        run: |
+          python - <<'PY'
+          from collections import Counter
+          from datetime import datetime, timezone
+          import os
+          import re
+          from football_live_goal_odds import MARKETS, PHASES, fetch_board, prices_at_alert
+
+          key = os.environ.get("MOVIODDS_API_KEY", "").strip()
+          if not key:
+              raise SystemExit("Secret MoviOdds assente")
+          board = fetch_board(key)
+          if not board:
+              raise SystemExit("API MoviOdds senza risposta valida")
+
+          now = datetime.now(timezone.utc)
+          counts = Counter()
+          phases = {name: half for half, name in PHASES.items()}
+          market_names = {name for markets in MARKETS.values() for name in markets}
+          for row in board["matches"]:
+              if not isinstance(row, dict) or row.get("in_play") is not True:
+                  continue
+              counts["live"] += 1
+              stats = row.get("stats")
+              stats_clock = stats.get("clock") if isinstance(stats, dict) else None
+              clock = row.get("clock") or stats_clock
+              half = phases.get(clock.get("phase")) if isinstance(clock, dict) else None
+              score = re.fullmatch(r"(\d+)-(\d+)", str(row.get("score", "")))
+              if isinstance(row.get("quotes"), list):
+                  for quote in row["quotes"]:
+                      if isinstance(quote, dict) and quote.get("phase") == "inplay":
+                          counts["inplay_quotes"] += 1
+                          if str(quote.get("group_name", "")).strip().lower() in market_names:
+                              counts["recognized_goal_market_quotes"] += 1
+              if not half or not score:
+                  continue
+              counts[f"H{half}_with_clock_and_score"] += 1
+              prices = prices_at_alert(board, {
+                  "event_date": row.get("kickoff_utc"),
+                  "home_team": row.get("home"),
+                  "away_team": row.get("away"),
+              }, tuple(map(int, score.groups())), half, now)
+              counts[f"H{half}_at_least_one_line"] += bool(prices)
+              counts[f"H{half}_both_lines"] += len(prices) == 2
+
+          keys = ("live", "inplay_quotes", "recognized_goal_market_quotes",
+                  "H1_with_clock_and_score", "H1_at_least_one_line", "H1_both_lines",
+                  "H2_with_clock_and_score", "H2_at_least_one_line", "H2_both_lines")
+          for item in keys:
+              print(f"MOVIODDS_PROBE {item}={counts[item]}")
+          PY
