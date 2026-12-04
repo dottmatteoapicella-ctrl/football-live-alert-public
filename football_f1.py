@@ -1,6 +1,6 @@
 """F1 observation only, no network requests."""
 from collections import Counter
-from football_poe import number, minute
+from football_poe import number
 from football_outcomes import score
 
 def observe(state,matches,now,half_of):
@@ -23,15 +23,26 @@ def observe(state,matches,now,half_of):
         counts["new"]+=1
     state["f1_cycle"]=dict(counts)
 
+def live_price(record):
+    quote = record.get("live_goal_odds")
+    price = number(quote.get("odds")) if isinstance(quote, dict) else None
+    return price if price is not None and price > 1 else None
+
+
 def alert_text(record):
     home, away = record["teams"]
     a, b = record["score"]
-    return (
+    message = (
         f"⚽ F1 — GOL NEL SECONDO TEMPO\n{home} {a}-{b} {away}\n"
         f"Favorita: {record['teams'][record['side']]} | Quota pre-match: {record['odd']:.2f}\n"
         f"Minuto: {record['minute']}\n"
         "Pronostico sperimentale: almeno un gol di una delle due squadre dopo l’alert."
     )
+    if "live_goal_odds" in record:
+        price = live_price(record)
+        display = f"{price:.2f}" if price is not None else "Quota non disponibile"
+        message += f"\n📈 Quota live bet365 · Almeno 1 altro gol entro fine regolamentari: {display}"
+    return message
 
 def outcome_text(record):
     marker = {
@@ -72,7 +83,25 @@ def settle(state,matches):
         r["result_rule"] = "any_goal"
 
 def report(state):
-    rows=list(state.get("f1",{}).values())
-    c=Counter(r["result"] for r in rows if r.get("telegram_message_id"))
-    n=c["success"]+c["failure"]
-    return dict(observed=len(rows),delivered=sum(bool(r.get("telegram_message_id")) for r in rows),cycle=state.get("f1_cycle",{}),outcomes=dict(c),verified=n,success_pct=round(100*c["success"]/n,2) if n else None)
+    rows = list(state.get("f1", {}).values())
+    delivered = [row for row in rows if row.get("telegram_message_id")]
+    outcomes = Counter(row["result"] for row in delivered)
+    verified = outcomes["success"] + outcomes["failure"]
+    quoted = 0
+    profit = []
+    for row in delivered:
+        price = live_price(row)
+        if price is None:
+            continue
+        quoted += 1
+        if row["result"] == "success":
+            profit.append(price - 1)
+        elif row["result"] == "failure":
+            profit.append(-1)
+    return dict(
+        observed=len(rows), delivered=len(delivered), cycle=state.get("f1_cycle", {}),
+        outcomes=dict(outcomes), verified=verified,
+        success_pct=round(100 * outcomes["success"] / verified, 2) if verified else None,
+        quoted=quoted, priced_verified=len(profit),
+        roi_pct=round(100 * sum(profit) / len(profit), 2) if profit else None,
+    )

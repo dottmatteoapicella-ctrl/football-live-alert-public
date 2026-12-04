@@ -436,18 +436,35 @@ def main():
     import football_coverage
     football_coverage.observe(state, live_matches, now, lambda m: all(football_poe.side_stats(m, side) is not None for side in ('home', 'away')))
     save_state(state)
+
+    live_by_id = {str(match["id"]): match for match in live_matches}
+    live_odds_key = os.environ.get("MOVIODDS_API_KEY", "").strip()
+    live_odds_board = None
+    print("FOOTBALL_LIVE_GOAL_ODDS", "configured" if live_odds_key else "unconfigured")
+
+    def live_goal_prices(match, scores, half):
+        nonlocal live_odds_board
+        if live_odds_board is None:
+            live_odds_board = football_live_goal_odds.fetch_board(live_odds_key) if live_odds_key else {}
+        return football_live_goal_odds.prices_at_alert(
+            live_odds_board, match, scores, half, datetime.now(timezone.utc),
+        )
+
     football_f1.settle(state, live_matches)
     football_f1.observe(state, live_matches, now, match_half)
     save_state(state)
     for eid, record in state.get('f1', {}).items():
         if record.get('delivery_attempted') or record.get('result') != 'pending' or record.get('time') != now.isoformat():
             continue
+        record["live_goal_odds"] = live_goal_prices(live_by_id[eid], record["score"], 2).get(1)
         record['delivery_attempted'] = True
         save_state(state)
         message = football_f1.alert_text(record)
         try:
             record['telegram_message_id'] = send_telegram(message)
             record['telegram_text'] = message
+            save_state(state)
+            print(f"FOOTBALL_LIVE_GOAL_ODDS F1 priced={int(record['live_goal_odds'] is not None)}")
             send_channel(record, message)
         except (requests.RequestException, RuntimeError, ValueError):
             print('F1 Telegram delivery failed')
@@ -560,7 +577,6 @@ def main():
                 print("Esiti conclusi non disponibili:", day, type(exc).__name__)
 
     # Recover missed halftime snapshots, including already finished alerts.
-    live_by_id = {str(m["id"]): m for m in live_matches if isinstance(m, dict) and m.get("id") is not None}
     checked_ht = set()
     incident_cache = {}
     for record in sorted(state["alert_outcomes"].values(), key=lambda r: r.get("sent_utc", ""), reverse=True):
@@ -616,10 +632,6 @@ def main():
     # Modifica soltanto messaggi gia' inviati, senza nuove notifiche.
     if football_telegram_marker.edit_pending(state, live_matches, TELEGRAM_TOKEN, CHAT_ID, CHANNEL_ID):
         save_state(state)
-
-    live_odds_key = os.environ.get("MOVIODDS_API_KEY", "").strip()
-    live_odds_board = None
-    print("FOOTBALL_LIVE_GOAL_ODDS", "configured" if live_odds_key else "unconfigured")
 
     for match in live_matches:
         if not isinstance(match, dict) or match.get("id") is None:
@@ -685,11 +697,7 @@ def main():
         )
 
         message += standings_text(state, match, now)
-        if live_odds_board is None:
-            live_odds_board = football_live_goal_odds.fetch_board(live_odds_key) if live_odds_key else {}
-        live_prices = football_live_goal_odds.prices_at_alert(
-            live_odds_board, match, scores, half, datetime.now(timezone.utc),
-        )
+        live_prices = live_goal_prices(match, scores, half)
         message += football_live_goal_odds.alert_text(live_prices, half)
         telegram_message_id = send_telegram(message)
 
