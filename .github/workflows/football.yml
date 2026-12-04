@@ -1,10 +1,6 @@
 name: Football Live Alert
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/football.yml'
 permissions:
   contents: read
 concurrency:
@@ -13,7 +9,7 @@ concurrency:
 jobs:
   football-alert:
     runs-on: ubuntu-latest
-    timeout-minutes: 9
+    timeout-minutes: 5
     steps:
       - name: Orario italiano
         id: orario
@@ -61,35 +57,17 @@ jobs:
           test -n "$TELEGRAM_BOT_TOKEN"
           test -n "$TELEGRAM_CHAT_ID"
           log="$RUNNER_TEMP/football-run.log"
-          run_scan() {
-            if python football_alert.py "$@" > "$log" 2>&1; then
-              echo "Controllo completato."
-              grep -E '^DataSports ' "$log" || true
-              grep -E '^BSD_PAGINATION(_INCOMPLETE)? (upcoming|live|finished) (pages=[0-9]+ events=[0-9]+|offset=[0-9]+)$|^FOOTBALL_API_USAGE (sports\.bzzoiro\.com|moviodds\.com|api\.datasportsapi\.com) requests=[0-9]+ rate_limited=[0-9]+$' "$log" || true
-              grep -E '^FOOTBALL_LIVE_GOAL_ODDS (configured|unconfigured|fetch_ok|fetch_failed|invalid_payload|fetch_http_[0-9]{3}|H[12] priced=[0-2]|F1 priced=[01])$' "$log" || true
-              grep -E '^Diagnostica POE feed: [0-9]+ con statistiche: [0-9]+ con dati completi: [0-9]+$' "$log" || true
-              grep -E '^(Invio canale Telegram|Invio canale Telegram fallito|Nuovi alert Telegram|Richieste quote|Partite con minuto valido|Eventi da events/live/|Eventi da filtro alternativo status=live|Eventi live aggiunti dal catalogo|Eventi catalogo scartati per stato/minuto|Eventi live esclusi per stato/minuto|Eventi live senza favorita pre-match|Eventi live senza punteggio|Nuove favorite salvate|Quote gia. in cache|Risposte quote senza favorita valida|Richieste quote fallite|Diagnostica catalogo stato [a-z_]+|Diagnostica dettagli live (controllati|recuperati)|Diagnostica feed live (events presente|results presente|minuto assente|minuto non valido)): [0-9]+$' "$log" || true
-            else
-              echo "::error::Controllo fallito; dettagli riservati non pubblicati."
-              exit 1
-            fi
-          }
-
-          started=$(date +%s)
-          run_scan
-
-          # During the trial, use the existing dispatch and add one scan between dispatches.
-          # The calendar and pre-match odds are refreshed by the first scan only.
-          if [[ "$(TZ=Europe/Rome date +%F)" < '2026-12-11' ]]; then
-            local_time=$(TZ=Europe/Rome date -d "@$((started + 300))" +%H%M)
-            remaining=$((started + 300 - $(date +%s)))
-            if [[ "$local_time" > '0759' && "$local_time" < '2400' ]] && (( remaining >= -60 )); then
-              if (( remaining > 0 )); then
-                sleep "$remaining"
-              fi
-              echo "Controllo live intermedio."
-              run_scan --live-only
-            fi
+          if python football_alert.py > "$log" 2>&1; then
+            echo "Controllo completato."
+            grep -E '^FOOTBALL_SCAN prematch=(refresh|skip)$' "$log" || true
+            grep -E '^DataSports ' "$log" || true
+            grep -E '^BSD_PAGINATION(_INCOMPLETE)? (upcoming|live|finished) (pages=[0-9]+ events=[0-9]+|offset=[0-9]+)$|^FOOTBALL_API_USAGE (sports\.bzzoiro\.com|moviodds\.com|api\.datasportsapi\.com) requests=[0-9]+ rate_limited=[0-9]+$' "$log" || true
+            grep -E '^FOOTBALL_LIVE_GOAL_ODDS (configured|unconfigured|fetch_ok|fetch_failed|invalid_payload|fetch_http_[0-9]{3}|H[12] priced=[0-2]|F1 priced=[01])$' "$log" || true
+            grep -E '^Diagnostica POE feed: [0-9]+ con statistiche: [0-9]+ con dati completi: [0-9]+$' "$log" || true
+            grep -E '^(Invio canale Telegram|Invio canale Telegram fallito|Nuovi alert Telegram|Richieste quote|Partite con minuto valido|Eventi da events/live/|Eventi da filtro alternativo status=live|Eventi live aggiunti dal catalogo|Eventi catalogo scartati per stato/minuto|Eventi live esclusi per stato/minuto|Eventi live senza favorita pre-match|Eventi live senza punteggio|Nuove favorite salvate|Quote gia. in cache|Risposte quote senza favorita valida|Richieste quote fallite|Diagnostica catalogo stato [a-z_]+|Diagnostica dettagli live (controllati|recuperati)|Diagnostica feed live (events presente|results presente|minuto assente|minuto non valido)): [0-9]+$' "$log" || true
+          else
+            echo "::error::Controllo fallito; dettagli riservati non pubblicati."
+            exit 1
           fi
       - name: Report aggregato gol
         if: steps.orario.outputs.attivo == 'true'

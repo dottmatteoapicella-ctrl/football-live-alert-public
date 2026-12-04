@@ -9,6 +9,26 @@ with patch.dict(os.environ, {"BSD_API_KEY": "test", "TELEGRAM_BOT_TOKEN": "test"
     import football_alert as bot
 
 class LiveValidationTests(unittest.TestCase):
+    def test_prematch_refreshes_once_per_ten_minute_slot(self):
+        state = {"notified": {}, "odds_cache": {}, "alert_outcomes": {}}
+        start = datetime(2026, 12, 4, 9, 0, tzinfo=timezone.utc)
+        with (
+            patch.object(bot, "datetime", wraps=datetime) as clock,
+            patch.object(bot, "load_state", return_value=state),
+            patch.object(bot, "save_state"),
+            patch.object(bot, "upcoming_matches", return_value=[]) as upcoming,
+            patch.object(bot.football_datasports, "observe"),
+            patch.object(bot, "api_get", return_value={"results": []}) as provider,
+            redirect_stdout(StringIO()),
+        ):
+            for minutes, refreshes in ((0, 1), (5, 1), (10, 2)):
+                clock.now.return_value = start + timedelta(minutes=minutes)
+                bot.main()
+                self.assertEqual(upcoming.call_count, refreshes)
+        self.assertEqual(
+            sum(call.args == ("events/live/",) for call in provider.call_args_list), 3,
+        )
+
     def test_pagination_keeps_original_filters_and_uses_next_offset(self):
         pages = [
             {"results": [{"id": 1}], "next": "https://sports.bzzoiro.com/api/v2/events/?offset=200"},
