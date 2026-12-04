@@ -49,6 +49,38 @@ class TestF1(unittest.TestCase):
     def test_legacy_outcome_without_final_score(self):
         record = {"result": "success", "telegram_text": "Messaggio originale"}
         self.assertEqual(outcome_text(record), "Messaggio originale\n\n✅ F1 CONFERMATA")
+
+    def test_quote_is_preserved_in_final_message(self):
+        state = {"odds_cache": {"1": ["Home", 1.4]}}
+        match = dict(id=1, status="live", current_minute=60, home_score=0, away_score=1,
+                     home_team="A", away_team="B")
+        observe(state, [match], datetime.now(timezone.utc), lambda match: 2)
+        record = state["f1"]["1"]
+        record["live_goal_odds"] = None
+        self.assertIn("Quota non disponibile", alert_text(record))
+        record["live_goal_odds"] = {"odds": 1.65, "line": "1.5"}
+        message = alert_text(record)
+        self.assertIn("Almeno 1 altro gol entro fine regolamentari: 1.65", message)
+        settle(state, [dict(match, status="ft", away_score=2)])
+        self.assertTrue(outcome_text(record).startswith(message + "\n"))
+
+    def test_roi_uses_delivered_f1_with_a_quote_and_verified_result(self):
+        state = {"f1": {
+            "win": dict(result="success", telegram_message_id=1, live_goal_odds={"odds": 1.6}),
+            "loss": dict(result="failure", telegram_message_id=2, live_goal_odds={"odds": 1.8}),
+            "pending": dict(result="pending", telegram_message_id=3, live_goal_odds={"odds": 1.7}),
+            "unknown": dict(result="unknown", telegram_message_id=4, live_goal_odds={"odds": 1.7}),
+            "legacy": dict(result="success", telegram_message_id=5),
+            "missing": dict(result="failure", telegram_message_id=6, live_goal_odds=None),
+            "invalid": dict(result="success", telegram_message_id=7, live_goal_odds={"odds": 1}),
+            "unsent": dict(result="success", live_goal_odds={"odds": 1.9}),
+        }}
+        summary = report(state)
+        self.assertEqual(summary["quoted"], 4)
+        self.assertEqual(summary["priced_verified"], 2)
+        self.assertEqual(summary["roi_pct"], -20.0)
+        self.assertIsNone(report({})["roi_pct"])
+
     def test_missing(self):
         state={"odds_cache":{"1":["Home",1.4]}}
         observe(state,[dict(id=1,status="live",home_score=0,away_score=0)],datetime.now(timezone.utc),lambda m:2)

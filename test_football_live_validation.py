@@ -1,5 +1,8 @@
 import os
 import unittest
+from contextlib import redirect_stdout
+from datetime import datetime, timedelta, timezone
+from io import StringIO
 from unittest.mock import patch, Mock
 
 with patch.dict(os.environ, {"BSD_API_KEY": "test", "TELEGRAM_BOT_TOKEN": "test", "TELEGRAM_CHAT_ID": "test"}):
@@ -18,6 +21,44 @@ class LiveValidationTests(unittest.TestCase):
             bot.send_telegram("test")
         post.return_value.json.return_value = {"ok": True, "result": {"message_id": 123}}
         self.assertEqual(bot.send_telegram("test"), 123)
+
+    def test_f1_and_h2_share_board_and_persist_distinct_lines(self):
+        now = datetime.now(timezone.utc)
+        kickoff = (now - timedelta(minutes=70)).isoformat()
+        match = dict(id=1, status="live", current_minute=60, home_score=0, away_score=1,
+                     home_team="Alpha", away_team="Beta", event_date=kickoff)
+        state = {"notified": {}, "odds_cache": {"1": ["Home", 1.4]}, "alert_outcomes": {}}
+        board = {"server_time": now.isoformat(), "matches": [{
+            "home": "Alpha", "away": "Beta", "kickoff_utc": kickoff, "in_play": True,
+            "score": "0-1", "clock": {"phase": "second_half"},
+            "group_status": {"10": {"polled_at": now.isoformat()}},
+            "quotes": [
+                dict(group_id="10", group_name="Goal Line", phase="inplay", side="Over",
+                     line=line, odds_dec=price)
+                for line, price in (("1.5", 1.65), ("2.5", 3.2))
+            ],
+        }]}
+        with (
+            patch.dict(os.environ, {"MOVIODDS_API_KEY": "test-key"}),
+            patch.object(bot, "CHANNEL_ID", "test-channel"),
+            patch.object(bot, "load_state", return_value=state),
+            patch.object(bot, "save_state"),
+            patch.object(bot, "upcoming_matches", return_value=[]),
+            patch.object(bot.football_datasports, "observe"),
+            patch.object(bot, "api_get", side_effect=[{"events": [match]}, {"results": []}]),
+            patch.object(bot.football_live_goal_odds, "fetch_board", return_value=board) as fetch,
+            patch.object(bot, "send_telegram", side_effect=[11, 12, 21, 22]) as send,
+            redirect_stdout(StringIO()),
+        ):
+            bot.main()
+        fetch.assert_called_once_with("test-key")
+        f1 = state["f1"]["1"]
+        self.assertEqual(f1["telegram_channel_message_id"], 12)
+        self.assertEqual(f1["live_goal_odds"]["odds"], 1.65)
+        self.assertIn("Almeno 1 altro gol entro fine regolamentari: 1.65", send.call_args_list[1].args[0])
+        self.assertNotIn("3.20", f1["telegram_text"])
+        h2 = state["alert_outcomes"]["1:H2"]
+        self.assertEqual(h2["live_goal_odds"]["2"]["odds"], 3.2)
 
 if __name__ == "__main__":
     unittest.main()
