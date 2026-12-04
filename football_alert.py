@@ -1,10 +1,12 @@
 
 import json
+import argparse
 import os
 import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
+from urllib.parse import parse_qs, urlsplit
 
 import requests
 import api_monitor
@@ -159,6 +161,48 @@ def get_favorite(odds_data):
     return None
 
 
+def list_events(**filters):
+    results = []
+    offset = 0
+    status = filters["status"]
+    pages = 0
+    while True:
+        try:
+            data = api_get("events/", {**filters, "limit": 200, "offset": offset})
+            batch = data.get("results") if isinstance(data, dict) else None
+            if not isinstance(batch, list):
+                raise ValueError("Formato elenco eventi non valido")
+        except (requests.RequestException, ValueError):
+            if not pages:
+                raise
+            print(f"BSD_PAGINATION_INCOMPLETE {status} offset={offset}")
+            break
+        results.extend(batch)
+        pages += 1
+        if not data.get("next"):
+            break
+        try:
+            next_page = urlsplit(data["next"])
+            next_offset = int(parse_qs(next_page.query)["offset"][0])
+        except (KeyError, ValueError, TypeError, AttributeError):
+            next_offset = offset
+        if not batch or next_offset <= offset:
+            print(f"BSD_PAGINATION_INCOMPLETE {status} offset={offset}")
+            break
+        # Reuse the original filters and host instead of sending credentials to a supplied URL.
+        offset = next_offset
+    print(f"BSD_PAGINATION {status} pages={pages} events={len(results)}")
+    return results
+
+
+def scheduled_kickoff(match):
+    try:
+        kickoff = datetime.fromisoformat(match["event_date"].replace("Z", "+00:00"))
+        return kickoff if kickoff.tzinfo else None
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return None
+
+
 def upcoming_matches():
     today = datetime.now(ZoneInfo("Europe/Rome")).date()
     tomorrow = today + timedelta(days=1)
@@ -166,18 +210,9 @@ def upcoming_matches():
     matches = []
 
     for day in (today, tomorrow):
-        data = api_get(
-            "events/",
-            {
-                "status": "upcoming",
-                "date_from": day.isoformat(),
-                "date_to": day.isoformat(),
-                "limit": 200,
-            },
+        matches.extend(
+            list_events(status="upcoming", date_from=day.isoformat(), date_to=day.isoformat())
         )
-
-        if isinstance(data, dict):
-            matches.extend(data.get("results", []))
 
     return matches
 
@@ -211,7 +246,7 @@ def match_half(match):
     return None
 
 
-def main():
+def main(live_only=False):
     print("=== FOOTBALL LIVE ALERT BSD ===")
 
     state = load_state()
@@ -233,27 +268,21 @@ def main():
     missing_favorite_examples = []
 
     # FASE 1: Memorizza le favorite prima dell'inizio.
-    upcoming = upcoming_matches()
+    upcoming = [] if live_only else upcoming_matches()
+    upcoming = sorted(
+        ((scheduled_kickoff(match), match) for match in upcoming if isinstance(match, dict) and match.get("id") is not None),
+        key=lambda item: item[0] or datetime.max.replace(tzinfo=timezone.utc),
+    )
     print("Partite future trovate:", len(upcoming))
 
-    for match in upcoming:
+    for kickoff_time, match in upcoming:
         event_id = str(match["id"])
 
         if event_id in state["odds_cache"]:
             odds_cached += 1
             continue
 
-        kickoff = match.get("event_date")
-
-        if not kickoff:
-            odds_missing_kickoff += 1
-            continue
-
-        try:
-            kickoff_time = datetime.fromisoformat(
-                kickoff.replace("Z", "+00:00")
-            )
-        except (ValueError, TypeError):
+        if kickoff_time is None:
             odds_missing_kickoff += 1
             continue
 
@@ -335,13 +364,7 @@ def main():
     # Accetta dal catalogo SOLO eventi con stato esplicitamente live e minuto valido.
     today = datetime.now(ZoneInfo("Europe/Rome")).date().isoformat()
     try:
-        alternate = api_get("events/", {
-            "status": "live", "date_from": today,
-            "date_to": today, "limit": 200,
-        })
-        candidates = alternate.get("results", []) if isinstance(alternate, dict) else []
-        if not isinstance(candidates, list):
-            candidates = []
+        candidates = list_events(status="live", date_from=today, date_to=today)
         print("Eventi da filtro alternativo status=live:", len(candidates))
         known_ids = {str(m["id"]): i for i, m in enumerate(live_matches)}
         added = 0
@@ -401,7 +424,7 @@ def main():
         print("Diagnostica dettagli live recuperati:", detail_recovered)
         print("Eventi live aggiunti dal catalogo:", added)
         print("Eventi catalogo scartati per stato/minuto:", rejected)
-    except requests.RequestException as exc:
+    except (requests.RequestException, ValueError) as exc:
         print("Filtro live alternativo non disponibile:", type(exc).__name__)
     print("Partite con minuto valido:", sum(
         match_half(m) is not None for m in live_matches if isinstance(m, dict)
@@ -561,19 +584,14 @@ def main():
                 dates.add(date.isoformat())
         for day in sorted(dates):
             try:
-                completed = api_get("events/", {
-                    "status": "finished", "date_from": day,
-                    "date_to": day, "limit": 200,
-                })
-                results = completed.get("results", []) if isinstance(completed, dict) else []
-                if isinstance(results, list):
-                    football_f1.settle(state, results)
+                results = list_events(status="finished", date_from=day, date_to=day)
+                football_f1.settle(state, results)
+                save_state(state)
+                if football_outcomes.update_halftime(state, results):
                     save_state(state)
-                    if football_outcomes.update_halftime(state, results):
-                        save_state(state)
-                    if football_outcomes.update(state, results):
-                        save_state(state)
-            except requests.RequestException as exc:
+                if football_outcomes.update(state, results):
+                    save_state(state)
+            except (requests.RequestException, ValueError) as exc:
                 print("Esiti conclusi non disponibili:", day, type(exc).__name__)
 
     # Recover missed halftime snapshots, including already finished alerts.
@@ -733,4 +751,13 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--live-only", action="store_true", help="Skip pre-match calendar and odds refresh")
+    args = parser.parse_args()
+    try:
+        main(live_only=args.live_only)
+    finally:
+        for service in ("sports.bzzoiro.com", "moviodds.com", "api.datasportsapi.com"):
+            requests_for_service = [event for event in api_monitor.EVENTS if event["service"] == service]
+            rate_limited = sum(event["status"] == 429 for event in requests_for_service)
+            print(f"FOOTBALL_API_USAGE {service} requests={len(requests_for_service)} rate_limited={rate_limited}")

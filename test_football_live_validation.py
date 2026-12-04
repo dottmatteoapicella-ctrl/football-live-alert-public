@@ -9,6 +9,25 @@ with patch.dict(os.environ, {"BSD_API_KEY": "test", "TELEGRAM_BOT_TOKEN": "test"
     import football_alert as bot
 
 class LiveValidationTests(unittest.TestCase):
+    def test_pagination_keeps_original_filters_and_uses_next_offset(self):
+        pages = [
+            {"results": [{"id": 1}], "next": "https://sports.bzzoiro.com/api/v2/events/?offset=200"},
+            {"results": [{"id": 2}], "next": None},
+        ]
+        filters = {"status": "live", "date_from": "2026-12-04", "date_to": "2026-12-04"}
+        with patch.object(bot, "api_get", side_effect=pages) as get, redirect_stdout(StringIO()):
+            self.assertEqual(bot.list_events(**filters), [{"id": 1}, {"id": 2}])
+        self.assertEqual([x.args for x in get.call_args_list], [
+            ("events/", {**filters, "limit": 200, "offset": 0}),
+            ("events/", {**filters, "limit": 200, "offset": 200}),
+        ])
+
+    def test_pagination_keeps_retrieved_events_if_next_page_fails(self):
+        pages = [{"results": [{"id": 1}], "next": "?offset=200"}, bot.requests.Timeout()]
+        with patch.object(bot, "api_get", side_effect=pages), redirect_stdout(StringIO()) as log:
+            self.assertEqual(bot.list_events(status="finished"), [{"id": 1}])
+        self.assertIn("BSD_PAGINATION_INCOMPLETE finished offset=200", log.getvalue())
+
     def test_numeric_scores(self):
         self.assertEqual(bot.football_outcomes.score({"home_score": "10", "away_score": "2"}), [10, 2])
         self.assertIsNone(bot.football_outcomes.score({"home_score": "?", "away_score": 2}))
@@ -43,14 +62,15 @@ class LiveValidationTests(unittest.TestCase):
             patch.object(bot, "CHANNEL_ID", "test-channel"),
             patch.object(bot, "load_state", return_value=state),
             patch.object(bot, "save_state"),
-            patch.object(bot, "upcoming_matches", return_value=[]),
+            patch.object(bot, "upcoming_matches") as upcoming,
             patch.object(bot.football_datasports, "observe"),
             patch.object(bot, "api_get", side_effect=[{"events": [match]}, {"results": []}]),
             patch.object(bot.football_live_goal_odds, "fetch_board", return_value=board) as fetch,
             patch.object(bot, "send_telegram", side_effect=[11, 12, 21, 22]) as send,
             redirect_stdout(StringIO()),
         ):
-            bot.main()
+            bot.main(live_only=True)
+        upcoming.assert_not_called()
         fetch.assert_called_once_with("test-key")
         f1 = state["f1"]["1"]
         self.assertEqual(f1["telegram_channel_message_id"], 12)
