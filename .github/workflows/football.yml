@@ -57,7 +57,10 @@ jobs:
           test -n "$TELEGRAM_BOT_TOKEN"
           test -n "$TELEGRAM_CHAT_ID"
           log="$RUNNER_TEMP/football-run.log"
-          if python football_alert.py > "$log" 2>&1; then
+          rc=0
+          python football_alert.py > "$log" 2>&1 || rc=$?
+          grep -E '^MOVIODDS_USAGE [0-9T:+.Z-]+ (odds|results|other) ([1-5][0-9]{2}|transport)$' "$log" || true
+          if [ "$rc" -eq 0 ]; then
             echo "Controllo completato."
             grep -E '^FOOTBALL_SCAN prematch=(refresh|skip)$' "$log" || true
             grep -E '^DataSports ' "$log" || true
