@@ -268,7 +268,10 @@ def main(live_only=False):
     missing_favorite_examples = []
 
     # FASE 1: Memorizza le favorite prima dell'inizio.
-    upcoming = [] if live_only else upcoming_matches()
+    prematch_slot = int(now.timestamp()) // 600
+    refresh_prematch = not live_only and state.get("prematch_slot") != prematch_slot
+    print(f"FOOTBALL_SCAN prematch={'refresh' if refresh_prematch else 'skip'}")
+    upcoming = upcoming_matches() if refresh_prematch else []
     upcoming = sorted(
         ((scheduled_kickoff(match), match) for match in upcoming if isinstance(match, dict) and match.get("id") is not None),
         key=lambda item: item[0] or datetime.max.replace(tzinfo=timezone.utc),
@@ -325,6 +328,10 @@ def main(live_only=False):
             match.get("away_team"),
             favorite,
         )
+
+    if refresh_prematch:
+        state["prematch_slot"] = prematch_slot
+        save_state(state)
 
     # FASE 2: Controlla le partite LIVE.
     live_data = api_get("events/live/")
